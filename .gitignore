@@ -1,0 +1,20 @@
+# Dependencias
+node_modules/
+
+# Secretos: NUNCA subir (contraseñas de MongoDB, Cloudinary y JWT)
+.env
+.env.*
+!.env.example
+
+# Este repositorio es solo el backend
+frontend/
+
+# Respaldos y archivos de trabajo
+respaldo-*/
+Claude outputs/
+
+# Registros y archivos del sistema
+npm-debug.log*
+*.log
+.DS_Store
+Thumbs.db
