@@ -4,6 +4,8 @@ const orderItemSchema = new mongoose.Schema({
   producto: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
   nombre: { type: String, required: true },
   precioUnitarioCop: { type: Number, required: true, min: 0 },
+  precioOriginalCop: { type: Number, min: 0 }, // precio antes del descuento
+  descuento: { type: { nombre: String, tipo: { type: String, enum: ['porcentaje', 'valor'] }, valor: Number, _id: false }, default: undefined },
   cantidad: { type: Number, required: true, min: 1 },
   opciones: {
     type: [{ grupo: { type: String, required: true }, valor: { type: String, required: true }, precioExtraCop: { type: Number, min: 0, default: 0 }, _id: false }],
@@ -34,6 +36,7 @@ const orderSchema = new mongoose.Schema({
   },
   observaciones: { type: String, trim: true, default: '' },
   subtotalCop: { type: Number, required: true, min: 0 },
+  ahorroCop: { type: Number, min: 0, default: 0 }, // lo que el cliente se ahorró con descuentos
   tarifaDomicilioCop: { type: Number, required: true, min: 0 },
   totalCop: { type: Number, required: true, min: 0 },
   metodoPago: { type: String, enum: ['pago_al_recibir', 'pago_al_recoger'], required: true },

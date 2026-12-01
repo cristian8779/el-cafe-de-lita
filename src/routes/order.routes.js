@@ -6,6 +6,8 @@ import CafeSettings from '../models/CafeSettings.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { resolverSeleccion } from '../services/opciones.service.js';
 import { limpiarDireccion } from '../services/direccion.service.js';
+import Discount from '../models/Discount.js';
+import { mejorDescuento, precioConDescuento } from '../services/descuentos.service.js';
 
 const router = Router();
 const metodoPagoPorEntrega = { domicilio: 'pago_al_recibir', recogida: 'pago_al_recoger' };
@@ -39,23 +41,34 @@ router.post('/', async (req, res, next) => {
       return res.status(409).json({ mensaje, productosNoDisponibles: noDisponibles });
     }
     const productosPorId = new Map(productosBD.map((producto) => [producto.id, producto]));
-    // El precio de cada línea se calcula con los datos guardados: precio base + extras de las opciones elegidas.
+    const descuentos = await Discount.find({ activo: true }).lean();
+    const ahora = new Date();
+    // El precio de cada línea se calcula con los datos guardados: precio base + extras de las opciones elegidas,
+    // y luego el descuento vigente (si hay). Nunca se usa un precio enviado por el navegador.
     const detalleProductos = productos.map(({ productoId, cantidad, opciones }) => {
       const producto = productosPorId.get(String(productoId));
       const { opciones: opcionesElegidas, extraCop } = resolverSeleccion(producto, opciones);
-      const precioUnitarioCop = producto.precioCop + extraCop;
-      return { producto: producto._id, nombre: producto.nombre, precioUnitarioCop, cantidad, opciones: opcionesElegidas, totalLineaCop: precioUnitarioCop * cantidad };
+      const precioOriginalCop = producto.precioCop + extraCop;
+      const descuento = mejorDescuento(producto, descuentos, ahora);
+      const precioUnitarioCop = precioConDescuento(precioOriginalCop, descuento);
+      return {
+        producto: producto._id, nombre: producto.nombre, precioUnitarioCop, precioOriginalCop, cantidad, opciones: opcionesElegidas,
+        descuento: descuento && precioUnitarioCop < precioOriginalCop ? { nombre: descuento.nombre, tipo: descuento.tipo, valor: descuento.valor } : undefined,
+        totalLineaCop: precioUnitarioCop * cantidad
+      };
     });
     const subtotalCop = detalleProductos.reduce((suma, elemento) => suma + elemento.totalLineaCop, 0);
+    const ahorroCop = detalleProductos.reduce((suma, elemento) => suma + (elemento.precioOriginalCop - elemento.precioUnitarioCop) * elemento.cantidad, 0);
     const tarifaBaseCop = configuracion?.tarifaDomicilioCop ?? Number(process.env.TARIFA_DOMICILIO_COP || process.env.DELIVERY_FEE_COP || 3000);
     const tarifaAplicadaCop = tipoEntrega === 'domicilio' ? tarifaBaseCop : 0;
     const pedido = await Order.create({
       cliente: { nombre: cliente.nombre.trim(), telefono: cliente.telefono.trim() }, productos: detalleProductos,
       tipoEntrega, direccion: direccionLimpia,
-      observaciones: String(observaciones || '').trim(), subtotalCop, tarifaDomicilioCop: tarifaAplicadaCop, totalCop: subtotalCop + tarifaAplicadaCop,
+      observaciones: String(observaciones || '').trim(), subtotalCop, ahorroCop, tarifaDomicilioCop: tarifaAplicadaCop, totalCop: subtotalCop + tarifaAplicadaCop,
       metodoPago: metodoPagoPorEntrega[tipoEntrega]
     });
-    res.status(201).json({ mensaje: '¡Pedido recibido! Ya lo estamos revisando. El pago se hace al recibirlo o recogerlo.', pedido });
+    const mensajeAhorro = ahorroCop > 0 ? ` Con los descuentos de hoy ahorraste $${ahorroCop.toLocaleString('es-CO')}.` : '';
+    res.status(201).json({ mensaje: `¡Pedido recibido! Ya lo estamos revisando. El pago se hace al recibirlo o recogerlo.${mensajeAhorro}`, pedido });
   } catch (error) { next(error); }
 });
 

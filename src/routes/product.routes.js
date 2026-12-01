@@ -5,6 +5,8 @@ import { requireAdmin } from '../middleware/auth.js';
 import { subirImagen } from '../middleware/upload.js';
 import { guardarImagen, eliminarImagen } from '../services/imagenes.service.js';
 import { normalizarGruposOpciones } from '../services/opciones.service.js';
+import Discount from '../models/Discount.js';
+import { mejorDescuento, resumenPublico } from '../services/descuentos.service.js';
 
 const router = Router();
 router.get('/', (req, res, next) => req.query.admin === 'true' ? requireAdmin(req, res, next) : next(), async (req, res, next) => {
@@ -20,18 +22,25 @@ router.get('/', (req, res, next) => req.query.admin === 'true' ? requireAdmin(re
     if (req.query.disponible === 'true') filtros.disponible = true;
     if (req.query.disponible === 'false') filtros.disponible = false;
     // En la tienda pública no se envían datos internos (id de la imagen en Cloudinary, versión interna).
-    res.json(await Product.find(filtros).select(esAdmin ? '' : '-imagenCloudinaryId -__v').populate('categoria', 'nombre slug').sort({ nombre: 1 }));
+    const [productos, descuentos] = await Promise.all([
+      Product.find(filtros).select(esAdmin ? '' : '-imagenCloudinaryId -__v').populate('categoria', 'nombre slug').sort({ nombre: 1 }).lean(),
+      Discount.find({ activo: true }).lean()
+    ]);
+    // Cada producto lleva su descuento vigente (si tiene) para mostrar el precio rebajado.
+    const ahora = new Date();
+    res.json(productos.map(producto => ({ ...producto, descuento: resumenPublico(mejorDescuento(producto, descuentos, ahora)) })));
   } catch (error) { next(error); }
 });
 router.post('/', requireAdmin, async (req, res, next) => {
   try {
-    const datos = { ...req.body, opciones: normalizarGruposOpciones(req.body.opciones) ?? [] };
+    const { descuento: _descuento, ...cuerpo } = req.body;
+    const datos = { ...cuerpo, opciones: normalizarGruposOpciones(cuerpo.opciones) ?? [] };
     res.status(201).json(await Product.create(datos));
   } catch (error) { next(error); }
 });
 router.patch('/:id', requireAdmin, async (req, res, next) => {
   try {
-    const cambios = { ...req.body };
+    const { descuento: _descuento, ...cambios } = req.body;
     if (cambios.opciones !== undefined) cambios.opciones = normalizarGruposOpciones(cambios.opciones);
     const producto = await Product.findByIdAndUpdate(req.params.id, cambios, { new: true, runValidators: true }).populate('categoria', 'nombre slug');
     if (!producto) return res.status(404).json({ mensaje: 'No encontramos ese producto. Puede que ya se haya eliminado; recarga la página.' });

@@ -6,6 +6,7 @@ import rutasCategorias from './routes/category.routes.js';
 import rutasProductos from './routes/product.routes.js';
 import orderRoutes from './routes/order.routes.js';
 import settingsRoutes from './routes/settings.routes.js';
+import discountRoutes from './routes/discount.routes.js';
 import { notFound, errorHandler } from './middleware/errors.js';
 
 const aplicacion = express();
@@ -19,6 +20,7 @@ aplicacion.use('/api/categories', rutasCategorias);
 aplicacion.use('/api/products', rutasProductos);
 aplicacion.use('/api/orders', orderRoutes);
 aplicacion.use('/api/settings', settingsRoutes);
+aplicacion.use('/api/discounts', discountRoutes);
 aplicacion.use(notFound);
 aplicacion.use(errorHandler);
 
